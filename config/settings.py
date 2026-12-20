@@ -78,12 +78,44 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+DB_ENGINE = os.getenv("MN_DB_ENGINE", "sqlite")
+if DB_ENGINE == "heroku":
+    from psycopg.conninfo import conninfo_to_dict
+
+    params = conninfo_to_dict(os.environ["DATABASE_URL"])
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": params["dbname"],
+            "USER": params["user"],
+            "PASSWORD": params["password"],
+            "HOST": params["host"],
+            "PORT": params.get("port", "5432"),
+            "OPTIONS": {"sslmode": "require", "connect_timeout": 10},
+        }
     }
-}
+elif DB_ENGINE == "postgresql":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ["MN_DB_NAME"],
+            "USER": os.environ["MN_DB_USER"],
+            "PASSWORD": os.environ["MN_DB_PASSWORD"],
+            "HOST": os.getenv("MN_DB_HOST", "127.0.0.1"),
+            "PORT": os.getenv("MN_DB_PORT", "5432"),
+            "OPTIONS": {"connect_timeout": 5},
+        }
+    }
+elif DB_ENGINE == "sqlite":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {"transaction_mode": "IMMEDIATE"},
+        }
+    }
+else:
+    raise ValueError("MN_DB_ENGINE must be sqlite, postgresql or heroku")
 
 
 # Password validation
@@ -120,9 +152,38 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+if os.getenv("DJANGO_PUBLIC_HOST"):
+    DEBUG = False
+    ALLOWED_HOSTS = [os.environ["DJANGO_PUBLIC_HOST"]]
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 31536000
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    }
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Appointment notifications are sent by Django, independently of the contact form.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+RESEND_FROM = os.getenv("RESEND_FROM", "")
+RESEND_TEST_RECIPIENT = os.getenv("RESEND_TEST_RECIPIENT", "")
+
+
+INSTALLED_APPS.append("corsheaders")
+MIDDLEWARE.insert(1, "corsheaders.middleware.CorsMiddleware")
+CORS_ALLOWED_ORIGINS = ["https://mn-frontend-mndv.onrender.com"]
+CORS_URLS_REGEX = r"^/api/(?:health|contact|treatments|opening-hours|appointments(?:/busy)?)/?$"
+CORS_ALLOW_METHODS = ("GET", "POST", "OPTIONS")
+CORS_ALLOW_HEADERS = ("content-type",)
+

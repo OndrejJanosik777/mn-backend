@@ -7,3 +7,7 @@ __pycache__/
 *.sqlite3*
 .idea/
 .vscode/
+
+/backups/
+*.dump
+/staticfiles/
